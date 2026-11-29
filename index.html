@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <title>나의 플래너</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/app-192.png" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="nav">
+      <button class="icon" id="prevBtn" aria-label="이전 달">‹</button>
+      <h1 id="title"></h1>
+      <button class="icon" id="nextBtn" aria-label="다음 달">›</button>
+      <button class="pill" id="todayBtn">오늘</button>
+    </div>
+    <div class="tools">
+      <div class="seg" role="tablist">
+        <button data-view="month" class="on">달력</button>
+        <button data-view="list">목록</button>
+      </div>
+      <button class="pill" id="syncBtn" hidden title="다시 불러오기">⟳</button>
+      <button class="pill accent" id="accountBtn">구글 연결</button>
+      <button class="icon" id="settingsBtn" aria-label="설정">⚙</button>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <main class="layout">
+    <section class="cal" id="monthView">
+      <div class="dow"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+      <div class="grid" id="grid"></div>
+    </section>
+    <section class="agenda" id="listView" hidden></section>
+    <aside class="day" id="dayPanel">
+      <div class="day-head">
+        <h2 id="dayTitle"></h2>
+        <button class="pill accent" id="addBtn">＋ 일정</button>
+      </div>
+      <ul class="events" id="dayEvents"></ul>
+    </aside>
+  </main>
+
+  <button class="fab" id="fab" aria-label="일정 추가">＋</button>
+
+  <!-- 일정 편집 -->
+  <dialog id="editor">
+    <form method="dialog" id="editForm">
+      <input id="fTitle" class="title-input" placeholder="일정 제목" autocomplete="off" required />
+      <label class="row check"><input type="checkbox" id="fAllDay" /> 하루 종일</label>
+      <div class="row two">
+        <label>시작<input type="date" id="fStartDate" required /><input type="time" id="fStartTime" class="time" /></label>
+        <label>종료<input type="date" id="fEndDate" required /><input type="time" id="fEndTime" class="time" /></label>
+      </div>
+      <div class="row two">
+        <label>반복
+          <select id="fRepeat">
+            <option value="">반복 안 함</option>
+            <option value="DAILY">매일</option>
+            <option value="WEEKLY">매주</option>
+            <option value="MONTHLY">매월 (같은 날짜)</option>
+            <option value="MONTHLY_NTH">매월 (n번째 요일)</option>
+            <option value="YEARLY">매년</option>
+          </select>
+        </label>
+        <label id="untilWrap">반복 종료일<input type="date" id="fUntil" /></label>
+      </div>
+      <label class="row">캘린더<select id="fCal"></select></label>
+      <div class="row">
+        <span class="lbl">색</span>
+        <div class="colors" id="fColors"></div>
+      </div>
+      <label class="row">장소<input id="fLocation" autocomplete="off" placeholder="장소" /></label>
+      <div class="maplinks" id="mapLinks" hidden>
+        <a target="_blank" rel="noopener" data-map="naver">네이버 지도</a>
+        <a target="_blank" rel="noopener" data-map="kakao">카카오맵</a>
+        <a target="_blank" rel="noopener" data-map="google">구글 지도</a>
+      </div>
+      <label class="row">메모<textarea id="fDesc" rows="3"></textarea></label>
+      <p class="hint" id="fHint"></p>
+      <div class="actions">
+        <button type="button" class="danger" id="delBtn">삭제</button>
+        <span class="spacer"></span>
+        <button type="button" id="cancelBtn">취소</button>
+        <button type="submit" class="primary" id="saveBtn">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 반복 일정 범위 -->
+  <dialog id="scopeDlg">
+    <form method="dialog">
+      <h3 id="scopeTitle">반복 일정</h3>
+      <div class="stack">
+        <button value="one">이 일정만</button>
+        <button value="all">모든 반복 일정</button>
+        <button value="cancel" class="ghost">취소</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 설정 -->
+  <dialog id="settings">
+    <form method="dialog">
+      <h3>설정</h3>
+      <section>
+        <h4>계정</h4>
+        <p id="acctInfo" class="muted"></p>
+        <div class="stack-row">
+          <button type="button" id="loginBtn2" class="primary">구글 연결</button>
+          <button type="button" id="logoutBtn" class="ghost">연결 끊기</button>
+        </div>
+      </section>
+      <section id="calSection">
+        <h4>표시할 캘린더</h4>
+        <ul id="calList" class="cal-list"></ul>
+      </section>
+      <section>
+        <h4>화면</h4>
+        <label class="row">테마
+          <select id="themeSel">
+            <option value="">시스템 설정 따름</option>
+            <option value="light">라이트</option>
+            <option value="dark">다크</option>
+          </select>
+        </label>
+      </section>
+      <section>
+        <h4>이 기기에 저장된 일정</h4>
+        <p class="muted" id="localInfo"></p>
+        <div class="stack-row">
+          <button type="button" id="uploadBtn">구글 캘린더로 옮기기</button>
+          <button type="button" id="exportBtn" class="ghost">백업 파일 저장</button>
+          <label class="filebtn ghost">불러오기<input type="file" id="importFile" accept=".json,application/json" hidden /></label>
+        </div>
+      </section>
+      <div class="actions"><span class="spacer"></span><button value="close" class="primary">닫기</button></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
