@@ -147,11 +147,21 @@
         </label>
       </section>
       <section>
+        <h4>PC · 폰 동기화와 백업</h4>
+        <p class="muted" id="syncInfo"></p>
+        <div class="stack-row" id="syncActions">
+          <button type="button" id="syncNowBtn">지금 동기화</button>
+          <button type="button" id="driveBackupBtn">드라이브에 백업</button>
+          <a class="linkbtn" id="backupFolderLink" target="_blank" rel="noopener" hidden>백업 폴더 열기 ↗</a>
+        </div>
+        <label class="row check" id="autoBackupRow"><input type="checkbox" id="autoBackup" /> 하루 한 번 자동 백업 (구글 드라이브 › my-planner)</label>
+      </section>
+      <section>
         <h4>이 기기에 저장된 일정</h4>
         <p class="muted" id="localInfo"></p>
         <div class="stack-row">
           <button type="button" id="uploadBtn">구글 캘린더로 옮기기</button>
-          <button type="button" id="exportBtn" class="ghost">백업 파일 저장</button>
+          <button type="button" id="exportBtn" class="ghost">파일로 저장</button>
           <label class="filebtn ghost">불러오기<input type="file" id="importFile" accept=".json,application/json" hidden /></label>
         </div>
       </section>

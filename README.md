@@ -21,8 +21,9 @@ npm run dev
 
 ## 구글 캘린더 연결 준비 (한 번만)
 1. https://console.cloud.google.com 에서 새 프로젝트 만들기
-2. "API 및 서비스 → 라이브러리"에서 **Google Calendar API** 사용 설정
+2. "API 및 서비스 → 라이브러리"에서 **Google Calendar API**, **Google Drive API** 사용 설정
 3. "OAuth 동의 화면": 외부(External), 앱 이름 입력, 테스트 사용자에 본인 구글 계정 추가
+   - 데이터 액세스(범위): `calendar.events`, `calendar.calendarlist.readonly`, `drive.appdata`, `drive.file`
 4. "사용자 인증 정보 → OAuth 클라이언트 ID → 웹 애플리케이션"
    - 승인된 JavaScript 원본: `https://<깃허브아이디>.github.io`, `http://localhost:5173`
 5. 발급된 클라이언트 ID를
@@ -44,6 +45,12 @@ src/
   store.js   IndexedDB / 설정 저장
   util.js    날짜 도우미, 색
 ```
+
+## PC · 폰 동기화와 백업
+- 일정: 구글 캘린더에 바로 저장
+- 할 일·보드: 구글 드라이브의 앱 전용 숨김 공간(`appDataFolder`)에 `todos.json`으로 저장.
+  앱을 열 때, 고칠 때, 앱으로 돌아올 때, 1분마다 동기화. 항목마다 더 나중에 고친 쪽이 남음
+- 백업: 내 드라이브의 `my-planner` 폴더(앱이 만듦)에 `planner-backup-날짜.json`, 하루 한 번 자동
 
 ## 할 일 · 보드
 - 할 일: 기간(시작일~마감일), 빠른 선택(오늘·내일·이번 주·다음 주·이번 달), 체크리스트, 메모

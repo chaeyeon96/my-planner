@@ -3,7 +3,12 @@ import { G_COLORS, ymd, hm, parseYmd, addDays, TZ } from './util.js';
 import { prefs, savePrefs } from './store.js';
 
 export const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
-const SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+const SCOPE = [
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+  'https://www.googleapis.com/auth/drive.appdata', // 할 일 동기화 (드라이브 숨김 공간)
+  'https://www.googleapis.com/auth/drive.file',    // 백업 (앱이 만든 my-planner 폴더만)
+].join(' ');
 const API = 'https://www.googleapis.com/calendar/v3';
 export const HOLIDAY_CAL = 'ko.south_korea#holiday@group.v.calendar.google.com';
 
@@ -50,6 +55,14 @@ export function signOut() {
 }
 
 export async function ensureToken() { if (!hasToken()) await signIn(false); }
+
+// 토큰을 붙여서 구글 API 호출 (드라이브 등 다른 API도 이걸로)
+export async function authFetch(url, init = {}) {
+  if (!hasToken()) throw new Error('AUTH');
+  const r = await fetch(url, { ...init, headers: { Authorization: `Bearer ${token.access}`, ...(init.headers || {}) } });
+  if (r.status === 401) { token = null; delete prefs.gtoken; savePrefs(); throw new Error('AUTH'); }
+  return r;
+}
 
 async function api(path, { method = 'GET', body, query } = {}) {
   if (!hasToken()) throw new Error('AUTH');

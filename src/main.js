@@ -5,10 +5,13 @@ import * as store from './store.js';
 import { prefs, savePrefs } from './store.js';
 import * as local from './local.js';
 import * as todo from './todo.js';
+import * as sync from './sync.js';
 import * as g from './google.js';
 import { buildRRule, ruleToForm } from './recur.js';
 
 registerSW({ immediate: true });
+
+const backupData = () => ({ app: 'my-planner', v: 1, savedAt: new Date().toISOString(), local: local.all(), todos: todo.all() });
 
 const $ = id => document.getElementById(id);
 const S = {
@@ -101,6 +104,7 @@ async function connect() {
     await g.signIn(true);
     await loadCalendars();
     updateAccount(); renderSettings();
+    sync.syncTodos().then(renderSyncInfo);
     await refresh();
     toast('구글 캘린더와 연결됐어요');
   } catch (e) {
@@ -693,7 +697,20 @@ $('delBtn').onclick = async () => {
 $('cancelBtn').onclick = () => $('editor').close();
 
 // ---------- 설정 ----------
+function renderSyncInfo() {
+  const on = g.hasToken(), was = g.wasConnected();
+  const t = sync.status.last ? `마지막 동기화 ${hm(new Date(sync.status.last))}` : '';
+  $('syncInfo').textContent = on
+    ? `할 일·보드가 같은 구글 계정의 PC·폰과 자동으로 맞춰져요.${t ? ' ' + t : ''}${sync.status.error ? ` (오류: ${sync.status.error})` : ''}`
+    : was ? '구글 연결이 만료됐어요. 다시 연결하면 동기화돼요.' : '구글에 연결하면 할 일·보드가 PC·폰과 동기화되고, 드라이브에 백업할 수 있어요.';
+  $('syncActions').hidden = $('autoBackupRow').hidden = !on;
+  $('autoBackup').checked = prefs.autoBackup !== false;
+  const link = $('backupFolderLink');
+  link.hidden = !prefs.backupFolderLink; if (prefs.backupFolderLink) link.href = prefs.backupFolderLink;
+}
+
 function renderSettings() {
+  renderSyncInfo();
   const hid = hidden();
   $('calList').replaceChildren(...S.cals.map(c => {
     const li = document.createElement('li');
@@ -720,12 +737,31 @@ $('loginBtn2').onclick = connect;
 $('logoutBtn').onclick = async () => {
   if (!confirm('구글 캘린더 연결을 끊을까요? (구글에 있는 일정은 그대로 남아요)')) return;
   g.signOut();
+  delete prefs.syncFileId; delete prefs.backupFolderId; delete prefs.backupFolderLink; delete prefs.lastBackup; savePrefs();
   S.cals = [local.LOCAL_CAL]; delete prefs.cals; savePrefs();
   const keys = ['c:list'];
   for (let i = -24; i <= 24; i++) { const d = new Date(S.cur.getFullYear(), S.cur.getMonth() + i, 1); keys.push(`c:${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }
   await Promise.all(keys.map(store.del));
   updateAccount(); renderSettings(); refresh();
 };
+
+$('syncNowBtn').onclick = async () => {
+  $('syncNowBtn').disabled = true;
+  await sync.syncTodos();
+  $('syncNowBtn').disabled = false;
+  renderSyncInfo(); render();
+  toast(sync.status.error ? '동기화 실패: ' + sync.status.error : '동기화했어요');
+};
+$('driveBackupBtn').onclick = async () => {
+  $('driveBackupBtn').disabled = true;
+  try {
+    const r = await sync.backupToDrive(backupData());
+    renderSyncInfo();
+    toast(`드라이브 my-planner 폴더에 ${r.name} 저장했어요`, 3500);
+  } catch (e) { e.message === 'AUTH' ? authLost() : toast('백업하지 못했어요: ' + e.message); }
+  finally { $('driveBackupBtn').disabled = false; }
+};
+$('autoBackup').onchange = () => { prefs.autoBackup = $('autoBackup').checked; savePrefs(); };
 
 $('uploadBtn').onclick = async () => {
   const items = local.all();
@@ -748,7 +784,7 @@ $('uploadBtn').onclick = async () => {
 };
 
 $('exportBtn').onclick = () => {
-  const blob = new Blob([JSON.stringify({ app: 'my-planner', v: 1, local: local.all(), todos: todo.all() }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(backupData(), null, 2)], { type: 'application/json' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `planner-backup-${ymd(new Date())}.json` });
   a.click(); URL.revokeObjectURL(a.href);
 };
@@ -770,7 +806,7 @@ const go = n => { S.cur = new Date(S.cur.getFullYear(), S.cur.getMonth() + n, 1)
 $('prevBtn').onclick = () => go(-1);
 $('nextBtn').onclick = () => go(1);
 $('todayBtn').onclick = () => { const t = new Date(); S.cur = new Date(t.getFullYear(), t.getMonth(), 1); S.sel = ymd(t); if (S.view !== 'month') S.view = 'month'; refresh(); };
-$('syncBtn').onclick = () => refresh();
+$('syncBtn').onclick = () => { refresh(); sync.syncTodos(); };
 $('accountBtn').onclick = () => (g.hasToken() ? $('settingsBtn').click() : connect());
 $('banner').onclick = connect;
 $('addBtn').onclick = $('fab').onclick = () => openEditor(null, S.sel);
@@ -807,7 +843,9 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'n') openEditor(null, S.sel);
   else if (e.key === 't') $('todayBtn').click();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && g.hasToken()) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && g.hasToken()) { refresh(); sync.syncTodos(); } });
+sync.setBackupSource(backupData);
+sync.onSynced(kind => { if (kind === 'auth') return authLost(); render(); if ($('settings').open) renderSyncInfo(); });
 
 // ---------- 시작 ----------
 (async () => {
@@ -818,5 +856,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && g.
   if (g.hasToken()) {
     try { await loadCalendars(); } catch (e) { if (e.message === 'AUTH') authLost(); }
     refresh();
+    sync.syncTodos();
   }
 })();
