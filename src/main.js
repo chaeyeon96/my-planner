@@ -4,6 +4,7 @@ import { ymd, hm, parseYmd, addDays, startOfDay, onDay, fmtTime, DOW, G_COLORS, 
 import * as store from './store.js';
 import { prefs, savePrefs } from './store.js';
 import * as local from './local.js';
+import * as todo from './todo.js';
 import * as g from './google.js';
 import { buildRRule, ruleToForm } from './recur.js';
 
@@ -17,6 +18,8 @@ const S = {
   events: [],
   cals: [local.LOCAL_CAL],
   editing: null,   // 편집 중인 원래 일정 (새 일정이면 null)
+  fromTodo: null,  // '일정으로 만들기'로 연 할 일 id
+  todoEditing: null,
 };
 const hidden = () => new Set(prefs.hidden || []);
 const calOf = id => S.cals.find(c => c.id === id) || local.LOCAL_CAL;
@@ -114,6 +117,7 @@ function render() {
   $('prevBtn').style.visibility = $('nextBtn').style.visibility = S.view === 'month' ? '' : 'hidden';
   if (S.view === 'month') renderMonth(); else renderList();
   renderDay();
+  renderTodos();
 }
 
 const sortEv = (a, b) => (b.allDay - a.allDay) || (a.start - b.start) || a.title.localeCompare(b.title);
@@ -137,17 +141,24 @@ function renderMonth() {
     const num = document.createElement('span');
     num.className = 'num'; num.textContent = d.getDate();
     cell.appendChild(num);
+    const tds = todo.dueOn(key);
     const max = 3;
-    evs.slice(0, max).forEach(e => {
+    tds.slice(0, max).forEach(t => {
+      const chip = document.createElement('span');
+      chip.className = 'chip todo' + (t.done ? ' done' : '');
+      chip.textContent = t.title;
+      cell.appendChild(chip);
+    });
+    evs.slice(0, Math.max(0, max - tds.length)).forEach(e => {
       const chip = document.createElement('span');
       chip.className = 'chip' + (e.allDay || e.end - e.start >= 864e5 ? ' bar' : '');
       chip.style.setProperty('--c', colorOf(e));
       chip.textContent = e.title;
       cell.appendChild(chip);
     });
-    if (evs.length > max) {
+    if (evs.length + tds.length > max) {
       const more = document.createElement('span');
-      more.className = 'more'; more.textContent = `+${evs.length - max}`;
+      more.className = 'more'; more.textContent = `+${evs.length + tds.length - max}`;
       cell.appendChild(more);
     }
     frag.appendChild(cell);
@@ -174,8 +185,9 @@ function renderDay() {
   $('dayTitle').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`;
   const evs = S.events.filter(e => onDay(e, d)).sort(sortEv);
   const ul = $('dayEvents');
-  ul.replaceChildren(...evs.map(e => eventItem(e)));
-  if (!evs.length) ul.innerHTML = '<li class="empty">일정이 없어요</li>';
+  const tds = todo.dueOn(S.sel).sort((a, b) => a.done - b.done);
+  ul.replaceChildren(...evs.map(e => eventItem(e)), ...tds.map(t => todoItem(t, false)));
+  if (!evs.length && !tds.length) ul.innerHTML = '<li class="empty">일정이 없어요</li>';
   $('dayPanel').hidden = S.view === 'list';
 }
 
@@ -186,18 +198,138 @@ function renderList() {
   for (let i = 0; i < 60; i++) {
     const d = addDays(today, i);
     const evs = S.events.filter(e => onDay(e, d)).sort(sortEv);
-    if (!evs.length) continue;
+    const tds = todo.dueOn(ymd(d)).filter(t => !t.done);
+    if (!evs.length && !tds.length) continue;
     const h = document.createElement('h3');
     h.textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})${i === 0 ? ' · 오늘' : i === 1 ? ' · 내일' : ''}`;
     if (d.getDay() === 0 || evs.some(e => e.holiday)) h.className = 'sun';
     const ul = document.createElement('ul');
     ul.className = 'events';
     evs.forEach(e => ul.appendChild(eventItem(e)));
+    tds.forEach(t => ul.appendChild(todoItem(t, false)));
     frag.append(h, ul);
   }
   box.replaceChildren(frag);
   if (!box.children.length) box.innerHTML = '<p class="empty">앞으로 60일 동안 일정이 없어요</p>';
 }
+
+// ---------- 할 일 ----------
+const dueLabel = due => {
+  if (!due) return '';
+  const t = ymd(new Date()), tm = ymd(addDays(new Date(), 1)), d = parseYmd(due);
+  if (due === t) return '오늘';
+  if (due === tm) return '내일';
+  return `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]})`;
+};
+
+function todoItem(t, showDue = true) {
+  const li = document.createElement('li');
+  li.className = 'todo-item' + (t.done ? ' done' : '');
+  li.dataset.id = t.id;
+  li.draggable = !t.done;
+  li.innerHTML = '<input type="checkbox" aria-label="완료"><div class="ev-body"><b></b><small></small></div>';
+  const cb = li.querySelector('input');
+  cb.checked = t.done;
+  cb.onclick = e => e.stopPropagation();
+  cb.onchange = () => { todo.update(t.id, { done: cb.checked }); render(); };
+  li.querySelector('b').textContent = t.title;
+  const late = !t.done && t.due && t.due < ymd(new Date());
+  const sub = [showDue ? dueLabel(t.due) : '할 일', (t.memo || '').split('\n')[0]].filter(Boolean).join(' · ');
+  const small = li.querySelector('small');
+  small.textContent = sub; small.hidden = !sub; small.classList.toggle('late', !!late);
+  li.querySelector('.ev-body').onclick = () => openTodo(t);
+  li.ondragstart = e => { e.dataTransfer.setData('text/todo', t.id); e.dataTransfer.effectAllowed = 'move'; li.classList.add('dragging'); };
+  li.ondragend = () => li.classList.remove('dragging');
+  return li;
+}
+
+function renderTodos() {
+  const all = todo.all(), today = ymd(new Date());
+  const open = all.filter(t => !t.done);
+  const groups = [
+    ['overdue', '기한 지남', open.filter(t => t.due && t.due < today).sort((a, b) => a.due.localeCompare(b.due))],
+    ['today', '오늘', open.filter(t => t.due === today)],
+    ['later', '예정', open.filter(t => t.due > today).sort((a, b) => a.due.localeCompare(b.due))],
+    ['nodate', '날짜 없음', open.filter(t => !t.due)],
+  ];
+  const box = $('todoList');
+  const frag = document.createDocumentFragment();
+  for (const [cls, name, list] of groups) {
+    if (!list.length) continue;
+    const sec = document.createElement('div');
+    sec.className = 'todo-group ' + cls;
+    const h = document.createElement('h4'); h.textContent = `${name} ${list.length}`;
+    const ul = document.createElement('ul'); ul.className = 'events';
+    list.forEach(t => ul.appendChild(todoItem(t)));
+    sec.append(h, ul); frag.appendChild(sec);
+  }
+  const done = all.filter(t => t.done).sort((a, b) => b.doneAt - a.doneAt);
+  if (done.length) {
+    const det = document.createElement('details');
+    det.className = 'todo-group';
+    det.open = !!prefs.showDone;
+    det.ontoggle = () => { prefs.showDone = det.open; savePrefs(); };
+    const sm = document.createElement('summary'); sm.textContent = `완료 ${done.length}`;
+    const ul = document.createElement('ul'); ul.className = 'events';
+    done.slice(0, 50).forEach(t => ul.appendChild(todoItem(t)));
+    det.append(sm, ul); frag.appendChild(det);
+  }
+  box.replaceChildren(frag);
+  if (!all.length) box.innerHTML = '<p class="empty">할 일을 적어 보세요</p>';
+  $('todoCount').textContent = open.length || '';
+}
+
+function openTodo(t) {
+  S.todoEditing = t;
+  $('tTitle').value = t.title; $('tDone').checked = t.done;
+  $('tDue').value = t.due || ''; $('tMemo').value = t.memo || '';
+  $('todoDlg').showModal();
+}
+$('todoEdit').onsubmit = e => {
+  e.preventDefault();
+  const t = S.todoEditing; if (!t) return;
+  todo.update(t.id, { title: $('tTitle').value.trim() || t.title, done: $('tDone').checked, due: $('tDue').value, memo: $('tMemo').value });
+  $('todoDlg').close(); render();
+};
+$('tCancel').onclick = () => $('todoDlg').close();
+$('tDel').onclick = () => { todo.remove(S.todoEditing.id); $('todoDlg').close(); render(); toast('삭제했어요'); };
+$('tToEvent').onclick = () => {
+  const t = S.todoEditing;
+  $('todoDlg').close();
+  openEditor(null, $('tDue').value || S.sel);
+  $('fTitle').value = $('tTitle').value; $('fDesc').value = $('tMemo').value;
+  S.fromTodo = t.id;
+};
+$('todoForm').onsubmit = e => {
+  e.preventDefault();
+  const v = $('todoInput').value.trim(); if (!v) return;
+  todo.add(v); $('todoInput').value = ''; render();
+};
+$('dayTodoForm').onsubmit = e => {
+  e.preventDefault();
+  const v = $('dayTodoInput').value.trim(); if (!v) return;
+  todo.add(v, S.sel); $('dayTodoInput').value = ''; render();
+};
+
+// 할 일을 달력 날짜로 끌어다 놓기
+const grid0 = $('grid');
+let dropCell = null;
+const setDrop = c => { dropCell?.classList.remove('drop'); dropCell = c; c?.classList.add('drop'); };
+grid0.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('text/todo')) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  setDrop(e.target.closest('.cell'));
+});
+grid0.addEventListener('dragleave', e => { if (!grid0.contains(e.relatedTarget)) setDrop(null); });
+grid0.addEventListener('drop', e => {
+  const id = e.dataTransfer.getData('text/todo'), cell = e.target.closest('.cell');
+  setDrop(null);
+  if (!id || !cell) return;
+  e.preventDefault();
+  todo.update(id, { due: cell.dataset.date });
+  S.sel = cell.dataset.date; render();
+  toast(`${dueLabel(cell.dataset.date)} 할 일로 옮겼어요`);
+});
 
 // ---------- 편집기 ----------
 const colorBox = $('fColors');
@@ -236,6 +368,7 @@ function updateMaps() {
 
 async function openEditor(ev, dateKey) {
   S.editing = ev || null;
+  S.fromTodo = null;
   const ro = !!ev?.readOnly;
   const now = new Date();
   let start, end, allDay = false;
@@ -330,6 +463,7 @@ $('editForm').onsubmit = async e => {
     if (!ok) return;
   }
   prefs.lastCal = ev.calId; savePrefs();
+  if (S.fromTodo) { todo.remove(S.fromTodo); S.fromTodo = null; }
   $('editor').close();
   S.sel = ymd(new Date(ev.start));
   toast('저장했어요');
@@ -406,7 +540,7 @@ $('uploadBtn').onclick = async () => {
 };
 
 $('exportBtn').onclick = () => {
-  const blob = new Blob([JSON.stringify({ app: 'my-planner', v: 1, local: local.all() }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'my-planner', v: 1, local: local.all(), todos: todo.all() }, null, 2)], { type: 'application/json' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `planner-backup-${ymd(new Date())}.json` });
   a.click(); URL.revokeObjectURL(a.href);
 };
@@ -417,6 +551,7 @@ $('importFile').onchange = async e => {
     if (!Array.isArray(j.local)) throw new Error('형식이 달라요');
     const have = new Set(local.all().map(m => m.id));
     await local.replaceAll([...local.all(), ...j.local.filter(m => !have.has(m.id))]);
+    if (Array.isArray(j.todos)) { const ht = new Set(todo.all().map(t => t.id)); todo.replaceAll([...todo.all(), ...j.todos.filter(t => !ht.has(t.id))]); }
     toast('불러왔어요'); renderSettings(); refresh();
   } catch (err) { toast('불러오지 못했어요: ' + err.message); }
   e.target.value = '';
@@ -468,7 +603,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && g.
 
 // ---------- 시작 ----------
 (async () => {
-  await local.load();
+  await Promise.all([local.load(), todo.load()]);
   if (prefs.cals && g.wasConnected()) S.cals = [local.LOCAL_CAL, ...prefs.cals];
   updateAccount();
   await refresh({ network: false });

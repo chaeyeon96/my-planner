@@ -36,12 +36,27 @@
       <div class="grid" id="grid"></div>
     </section>
     <section class="agenda" id="listView" hidden></section>
-    <aside class="day" id="dayPanel">
-      <div class="day-head">
-        <h2 id="dayTitle"></h2>
-        <button class="pill accent" id="addBtn">＋ 일정</button>
-      </div>
-      <ul class="events" id="dayEvents"></ul>
+    <aside class="side">
+      <section class="day" id="dayPanel">
+        <div class="day-head">
+          <h2 id="dayTitle"></h2>
+          <button class="pill accent" id="addBtn">＋ 일정</button>
+        </div>
+        <ul class="events" id="dayEvents"></ul>
+        <form class="todo-add slim" id="dayTodoForm">
+          <input id="dayTodoInput" placeholder="이 날 할 일 추가" autocomplete="off" />
+        </form>
+      </section>
+      <section class="todo-panel" id="todoPanel">
+        <div class="day-head">
+          <h2>할 일 <span class="count" id="todoCount"></span></h2>
+        </div>
+        <form class="todo-add" id="todoForm">
+          <input id="todoInput" placeholder="할 일 추가 후 Enter" autocomplete="off" />
+        </form>
+        <div id="todoList"></div>
+        <p class="hint small only-desktop">할 일을 달력 날짜로 끌어다 놓으면 그날 할 일이 돼요</p>
+      </section>
     </aside>
   </main>
 
@@ -139,6 +154,23 @@
         </div>
       </section>
       <div class="actions"><span class="spacer"></span><button value="close" class="primary">닫기</button></div>
+    </form>
+  </dialog>
+
+  <!-- 할 일 편집 -->
+  <dialog id="todoDlg">
+    <form method="dialog" id="todoEdit">
+      <input id="tTitle" class="title-input" placeholder="할 일" autocomplete="off" required />
+      <label class="row check"><input type="checkbox" id="tDone" /> 완료</label>
+      <label class="row">기한<input type="date" id="tDue" /></label>
+      <label class="row">메모<textarea id="tMemo" rows="3"></textarea></label>
+      <div class="actions wrap">
+        <button type="button" class="danger" id="tDel">삭제</button>
+        <button type="button" id="tToEvent">일정으로 만들기</button>
+        <span class="spacer"></span>
+        <button type="button" id="tCancel">취소</button>
+        <button type="submit" class="primary">저장</button>
+      </div>
     </form>
   </dialog>
 
