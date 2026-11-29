@@ -34,11 +34,18 @@ const colorOf = ev => (ev.colorId && G_COLORS[ev.colorId]) || calOf(ev.calId).co
 const writableCals = () => S.cals.filter(c => c.local || (['owner', 'writer'].includes(c.accessRole) && !c.holiday));
 
 // ---------- 테마 ----------
+// 폰 맨 위 상태 표시줄 색을 지금 테마의 헤더 색과 맞춤
+const syncThemeColor = () => {
+  const c = getComputedStyle(document.documentElement).getPropertyValue('--panel').trim() || '#FFFFFF';
+  document.querySelectorAll('meta[name="theme-color"]').forEach(m => { m.setAttribute('content', c); m.removeAttribute('media'); });
+};
 const applyTheme = () => {
   if (prefs.theme) document.documentElement.dataset.theme = prefs.theme;
   else delete document.documentElement.dataset.theme;
+  syncThemeColor();
 };
 applyTheme();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeColor);
 
 // ---------- 데이터 ----------
 const range = () => {

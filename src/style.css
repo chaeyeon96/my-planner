@@ -25,7 +25,7 @@ body {
   font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, sans-serif;
   font-size: 15px; -webkit-tap-highlight-color: transparent;
   display: flex; flex-direction: column;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; }
@@ -521,3 +521,13 @@ button.primary { box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, tra
 .cat-edit li { min-width: 0; }
 .cat-edit input { width: 100%; }
 @media (max-width: 860px) { .cat-edit { grid-template-columns: minmax(0, 1fr); } }
+
+/* 상태 표시줄 영역까지 헤더 색으로 */
+.top { padding-top: calc(10px + env(safe-area-inset-top)); }
+@media (max-width: 860px) { .top { padding-top: calc(8px + env(safe-area-inset-top)); } }
+/* 화면 바깥(당겨서 늘어나는 부분, 아래 안전 영역)도 테마 색 */
+html { background: var(--bg); }
+@media (max-width: 860px) {
+  html { background: var(--panel); }
+  .tabs { background: var(--panel); }
+}
