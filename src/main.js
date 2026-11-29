@@ -7,12 +7,13 @@ import * as local from './local.js';
 import * as todo from './todo.js';
 import * as sync from './sync.js';
 import * as routine from './routine.js';
+import * as cats from './cats.js';
 import * as g from './google.js';
 import { buildRRule, ruleToForm } from './recur.js';
 
 registerSW({ immediate: true });
 
-const backupData = () => ({ app: 'my-planner', v: 1, savedAt: new Date().toISOString(), local: local.all(), todos: todo.all(), routines: routine.all() });
+const backupData = () => ({ app: 'my-planner', v: 1, savedAt: new Date().toISOString(), local: local.all(), todos: todo.all(), routines: routine.all(), cats: cats.map() });
 
 const $ = id => document.getElementById(id);
 const S = {
@@ -22,6 +23,7 @@ const S = {
   view: 'month',
   events: [],
   cals: [local.LOCAL_CAL],
+  boardCat: '',    // 보드 카테고리 필터
   editing: null,   // 편집 중인 원래 일정 (새 일정이면 null)
   fromTodo: null,  // '일정으로 만들기'로 연 할 일 id
   todoEditing: null,
@@ -159,7 +161,8 @@ function renderMonth() {
     const max = 3;
     tds.slice(0, max).forEach(t => {
       const chip = document.createElement('span');
-      chip.className = 'chip todo' + (t.done ? ' done' : '') + (t.start && t.start !== t.due ? ' multi' : '');
+      chip.className = 'chip todo' + (t.done ? ' done' : '') + (t.start && t.start !== t.due ? ' multi' : '') + (t.cat ? ' has-cat' : '');
+      if (t.cat) chip.style.setProperty('--c', cats.color(t.cat));
       chip.textContent = t.title;
       cell.appendChild(chip);
     });
@@ -189,7 +192,7 @@ function eventItem(e, showDate = false) {
   li.querySelector('b').textContent = e.title;
   li.querySelector('small').textContent =
     (showDate ? `${d.getMonth() + 1}/${d.getDate()}(${DOW[d.getDay()]}) · ` : '') + fmtTime(e) +
-    (e.recurringEventId ? ' · 반복' : '') + (e.location ? ` · ${e.location}` : '') + ` · ${calOf(e.calId).summary}`;
+    (e.recurringEventId ? ' · 반복' : '') + (e.location ? ` · ${e.location}` : '') + (cats.name(e.colorId) ? ` · ${cats.name(e.colorId)}` : '') + ` · ${calOf(e.calId).summary}`;
   li.onclick = () => openEditor(e);
   return li;
 }
@@ -250,7 +253,8 @@ const dueLabel = due => {
 
 function todoItem(t, showDue = true) {
   const li = document.createElement('li');
-  li.className = 'todo-item' + (t.done ? ' done' : '');
+  li.className = 'todo-item' + (t.done ? ' done' : '') + (t.cat ? ' has-cat' : '');
+  if (t.cat) li.style.setProperty('--c', cats.color(t.cat));
   li.dataset.id = t.id;
   li.draggable = !t.done;
   li.innerHTML = '<input type="checkbox" aria-label="완료"><div class="ev-body"><b></b><small></small></div>';
@@ -261,7 +265,7 @@ function todoItem(t, showDue = true) {
   li.querySelector('b').textContent = t.title;
   const late = !t.done && t.due && t.due < ymd(new Date());
   const ck = t.checklist?.length ? `☑ ${t.checklist.filter(c => c.done).length}/${t.checklist.length}` : '';
-  const sub = [t.status === 'doing' ? '진행 중' : '', showDue ? rangeLabel(t) : (t.start && t.start !== t.due ? `할 일 · ${rangeLabel(t)}` : '할 일'), ck, (t.memo || '').split('\n')[0]].filter(Boolean).join(' · ');
+  const sub = [cats.name(t.cat), t.status === 'doing' ? '진행 중' : '', showDue ? rangeLabel(t) : (t.start && t.start !== t.due ? `할 일 · ${rangeLabel(t)}` : '할 일'), ck, (t.memo || '').split('\n')[0]].filter(Boolean).join(' · ');
   const small = li.querySelector('small');
   small.textContent = sub; small.hidden = !sub; small.classList.toggle('late', !!late);
   li.querySelector('.ev-body').onclick = () => openTodo(t);
@@ -332,6 +336,7 @@ $('tCheckInput').onkeydown = e => {
 function openTodo(t) {
   S.todoEditing = t;
   $('tTitle').value = t.title; $('tStatus').value = t.status;
+  catPicker($('tCats'), 'tcat', t.cat || '', false);
   checkDraft = (t.checklist || []).map(c => ({ ...c })); renderChecklist(); $('tCheckInput').value = '';
   $('tStart').value = t.start || ''; $('tDue').value = t.due || ''; $('tMemo').value = t.memo || '';
   markQuick();
@@ -346,7 +351,7 @@ $('todoEdit').onsubmit = e => {
   if (start && !due) due = start;
   if (start && due && start > due) [start, due] = [due, start];
   if (start === due) start = '';
-  todo.update(t.id, { title: $('tTitle').value.trim() || t.title, status: $('tStatus').value, start, due, memo: $('tMemo').value, checklist: checkDraft.filter(c => c.text.trim()) });
+  todo.update(t.id, { title: $('tTitle').value.trim() || t.title, status: $('tStatus').value, cat: $('tCats').querySelector('input:checked')?.value || '', start, due, memo: $('tMemo').value, checklist: checkDraft.filter(c => c.text.trim()) });
   $('todoDlg').close(); render();
 };
 $('tCancel').onclick = () => $('todoDlg').close();
@@ -485,7 +490,7 @@ function renderRoutines() {
         const b = document.createElement('button');
         b.style.setProperty('--c', r.color);
         const sch = routine.isScheduled(r, k), on = routine.isDone(r, k);
-        b.className = 'ck' + (on ? ' on' : '') + (!sch && !on ? ' off' : '') + (k === today ? ' today' : '') + (sch && !on && k < today ? ' miss' : '');
+        b.className = 'rck' + (on ? ' on' : '') + (!sch && !on ? ' off' : '') + (k === today ? ' today' : '') + (sch && !on && k < today ? ' miss' : '');
         b.disabled = (!sch && !on) || k > today;
         b.title = `${r.name} · ${k}`;
         b.setAttribute('aria-label', `${r.name} ${k} ${on ? '완료' : '안 함'}`);
@@ -581,12 +586,14 @@ $('rDel').onclick = () => {
 // ---------- 보드 ----------
 function boardCard(t) {
   const c = document.createElement('div');
-  c.className = 'card' + (t.done ? ' done' : '');
+  c.className = 'card' + (t.done ? ' done' : '') + (t.cat ? ' has-cat' : '');
+  if (t.cat) c.style.setProperty('--c', cats.color(t.cat));
   c.dataset.id = t.id;
   c.draggable = true;
   const late = !t.done && t.due && t.due < ymd(new Date());
   const ck = t.checklist?.length ? t.checklist : null;
-  c.innerHTML = `<b></b><p class="memo"></p><div class="meta"><span class="due"></span><span class="ck"></span></div>${ck ? '<div class="prog"><i></i></div>' : ''}`;
+  c.innerHTML = `${cats.name(t.cat) ? '<span class="cat-tag"></span>' : ''}<b></b><p class="memo"></p><div class="meta"><span class="due"></span><span class="ck"></span></div>${ck ? '<div class="prog"><i></i></div>' : ''}`;
+  if (cats.name(t.cat)) c.querySelector('.cat-tag').textContent = cats.name(t.cat);
   c.querySelector('b').textContent = t.title;
   const memo = c.querySelector('.memo'); memo.textContent = (t.memo || '').split('\n')[0]; memo.hidden = !memo.textContent;
   const due = c.querySelector('.due'); due.textContent = t.due ? '📅 ' + rangeLabel(t) : ''; due.classList.toggle('late', !!late);
@@ -604,8 +611,24 @@ function boardCard(t) {
 
 function renderBoard() {
   const box = $('boardView');
-  box.replaceChildren(...todo.STATUSES.map(st => {
-    const list = todo.byStatus(st.id);
+  const cl = cats.list();
+  if (S.boardCat && !cl.some(c => c.id === S.boardCat)) S.boardCat = '';
+  const filter = document.createElement('div');
+  filter.className = 'board-filter';
+  filter.hidden = !cl.length;
+  for (const c of [{ id: '', name: '전체' }, ...cl]) {
+    const b = document.createElement('button');
+    b.className = S.boardCat === c.id ? 'on' : '';
+    b.innerHTML = c.id ? `<i style="--c:${c.color}"></i>` : '';
+    b.append(c.name);
+    b.onclick = () => { S.boardCat = c.id; renderBoard(); };
+    filter.appendChild(b);
+  }
+  const cols = document.createElement('div');
+  cols.className = 'board-cols';
+  box.replaceChildren(filter, cols);
+  cols.replaceChildren(...todo.STATUSES.map(st => {
+    const list = todo.byStatus(st.id).filter(t => !S.boardCat || t.cat === S.boardCat);
     const shown = st.id === 'done' ? list.slice(0, 50) : list;
     const col = document.createElement('div');
     col.className = 'col col-' + st.id;
@@ -619,6 +642,7 @@ function renderBoard() {
       e.preventDefault();
       const inp = f.querySelector('input'), v = inp.value.trim(); if (!v) return;
       const t = todo.add(v, '', st.id);
+      if (S.boardCat) todo.update(t.id, { cat: S.boardCat });
       todo.moveTo(t.id, st.id, todo.byStatus(st.id).length); // 칸 맨 아래로
       render();
       $('boardView').querySelector(`.col-${st.id} .todo-add input`)?.focus();
@@ -695,7 +719,8 @@ boardEl.addEventListener('drop', e => {
     drag.ghost.style.visibility = '';
     // 화면 가장자리에서 옆 칸으로 자동 스크롤
     const w = innerWidth;
-    if (t.clientX > w - 30) boardEl.scrollBy({ left: 12 }); else if (t.clientX < 30) boardEl.scrollBy({ left: -12 });
+    const sc = boardEl.querySelector('.board-cols');
+    if (t.clientX > w - 30) sc.scrollBy({ left: 12 }); else if (t.clientX < 30) sc.scrollBy({ left: -12 });
   }, { passive: false });
   const end = () => {
     cancel();
@@ -732,8 +757,28 @@ grid0.addEventListener('drop', e => {
 
 // ---------- 편집기 ----------
 const colorBox = $('fColors');
-colorBox.innerHTML = `<label><input type="radio" name="color" value="" checked><span class="sw auto" title="캘린더 색"></span></label>` +
-  Object.entries(G_COLORS).map(([k, c]) => `<label><input type="radio" name="color" value="${k}"><span class="sw" style="--c:${c}"></span></label>`).join('');
+// 카테고리 고르기: 이름 붙은 카테고리는 이름표로, 나머지 색은 동그라미로
+function catPicker(box, name, value, forEvent) {
+  const esc = v => String(v).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  const named = cats.list(), others = Object.keys(G_COLORS).filter(id => !cats.name(id));
+  box.innerHTML =
+    `<label><input type="radio" name="${name}" value=""><span class="cat-pill none">${forEvent ? '캘린더 색' : '없음'}</span></label>` +
+    named.map(c => `<label><input type="radio" name="${name}" value="${c.id}"><span class="cat-pill" style="--c:${c.color}">${esc(c.name)}</span></label>`).join('') +
+    (forEvent ? '<span class="break"></span>' + others.map(id => `<label title="${cats.COLOR_NAMES[id]}"><input type="radio" name="${name}" value="${id}"><span class="sw small" style="--c:${G_COLORS[id]}"></span></label>`).join('') : '');
+  (box.querySelector(`input[value="${value}"]`) || box.querySelector('input')).checked = true;
+}
+
+function renderCatEdit() {
+  const m = cats.map();
+  $('catEdit').replaceChildren(...Object.keys(G_COLORS).map(id => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="sw" style="--c:${G_COLORS[id]}"></span><input maxlength="12">`;
+    const inp = li.querySelector('input');
+    inp.value = m[id] || ''; inp.placeholder = `${cats.COLOR_NAMES[id]} (이름 없음)`;
+    inp.onchange = () => { cats.setName(id, inp.value); render(); };
+    return li;
+  }));
+}
 
 function fillCalSelect(sel) {
   $('fCal').replaceChildren(...writableCals().map(c => {
@@ -783,7 +828,7 @@ async function openEditor(ev, dateKey) {
   $('fEndDate').value = ymd(end); $('fEndTime').value = hm(end);
   $('fLocation').value = ev?.location || '';
   $('fDesc').value = ev?.desc || '';
-  colorBox.querySelector(`input[value="${ev?.colorId || ''}"]`).checked = true;
+  catPicker(colorBox, 'color', ev?.colorId || '', true);
   fillCalSelect(ev?.calId || prefs.lastCal || (writableCals().find(c => c.primary) || local.LOCAL_CAL).id);
   if (!writableCals().some(c => c.id === $('fCal').value)) $('fCal').value = 'local';
   $('fRepeat').value = ''; $('fUntil').value = '';
@@ -898,6 +943,7 @@ function renderSyncInfo() {
 
 function renderSettings() {
   renderSyncInfo();
+  renderCatEdit();
   const hid = hidden();
   $('calList').replaceChildren(...S.cals.map(c => {
     const li = document.createElement('li');
@@ -982,6 +1028,7 @@ $('importFile').onchange = async e => {
     if (!Array.isArray(j.local)) throw new Error('형식이 달라요');
     const have = new Set(local.all().map(m => m.id));
     await local.replaceAll([...local.all(), ...j.local.filter(m => !have.has(m.id))]);
+    if (j.cats && typeof j.cats === 'object') for (const [id, n] of Object.entries(j.cats)) cats.setName(id, String(n));
     if (Array.isArray(j.routines)) { const hr = new Set(routine.all().map(r => r.id)); routine.replaceAll([...routine.all(), ...j.routines.filter(r => !hr.has(r.id))]); }
     if (Array.isArray(j.todos)) { const ht = new Set(todo.all().map(t => t.id)); todo.replaceAll([...todo.all(), ...j.todos.filter(t => !ht.has(t.id))]); }
     toast('불러왔어요'); renderSettings(); refresh();
@@ -1040,7 +1087,7 @@ sync.onSynced(kind => { if (kind === 'auth') return authLost(); render(); if ($(
 
 // ---------- 시작 ----------
 (async () => {
-  await Promise.all([local.load(), todo.load(), routine.load()]);
+  await Promise.all([local.load(), todo.load(), routine.load(), cats.load()]);
   if (prefs.cals && g.wasConnected()) S.cals = [local.LOCAL_CAL, ...prefs.cals];
   updateAccount();
   await refresh({ network: false });

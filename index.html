@@ -90,7 +90,7 @@
       </div>
       <label class="row">캘린더<select id="fCal"></select></label>
       <div class="row">
-        <span class="lbl">색</span>
+        <span class="lbl">카테고리 · 색</span>
         <div class="colors" id="fColors"></div>
       </div>
       <label class="row">장소<input id="fLocation" autocomplete="off" placeholder="장소" /></label>
@@ -133,6 +133,11 @@
           <button type="button" id="loginBtn2" class="primary">구글 연결</button>
           <button type="button" id="logoutBtn" class="ghost">연결 끊기</button>
         </div>
+      </section>
+      <section>
+        <h4>카테고리</h4>
+        <p class="muted small">색마다 이름을 붙이면 카테고리가 돼요. 일정·할 일에 같이 쓰고, 일정 색은 구글 캘린더에도 그대로 보여요. 비우면 카테고리에서 빠져요.</p>
+        <ul class="cat-edit" id="catEdit"></ul>
       </section>
       <section id="calSection">
         <h4>표시할 캘린더</h4>
@@ -193,6 +198,10 @@
           <button type="button" data-q="month">이번 달</button>
           <button type="button" data-q="clear" class="ghost">날짜 없음</button>
         </div>
+      </div>
+      <div class="row">
+        <span class="lbl">카테고리</span>
+        <div class="colors" id="tCats"></div>
       </div>
       <div class="row">
         <span class="lbl">체크리스트 <span id="tCheckCount"></span></span>
