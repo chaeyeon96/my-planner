@@ -130,7 +130,7 @@ function render() {
   document.querySelector('.layout').classList.toggle('wide', wide);
   $('fab').hidden = wide;
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
-  $('prevBtn').style.visibility = $('nextBtn').style.visibility = S.view === 'month' || S.view === 'routine' ? '' : 'hidden';
+  document.querySelector('.navbtns').hidden = !(S.view === 'month' || S.view === 'routine');
   if (S.view === 'month') renderMonth(); else if (S.view === 'list') renderList(); else if (S.view === 'board') renderBoard(); else renderRoutines();
   renderDay();
   renderTodos();
@@ -170,7 +170,8 @@ function renderMonth() {
       const chip = document.createElement('span');
       chip.className = 'chip' + (e.allDay || e.end - e.start >= 864e5 ? ' bar' : '');
       chip.style.setProperty('--c', colorOf(e));
-      chip.textContent = e.title;
+      if (chip.classList.contains('bar')) chip.textContent = e.title;
+      else { const tm = document.createElement('span'); tm.className = 't'; tm.textContent = hm(new Date(e.start)); chip.append(tm, e.title); }
       cell.appendChild(chip);
     });
     if (evs.length + tds.length > max) {
@@ -199,7 +200,8 @@ function eventItem(e, showDate = false) {
 
 function renderDay() {
   const d = parseYmd(S.sel);
-  $('dayTitle').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW[d.getDay()]})`;
+  const isToday = S.sel === ymd(new Date());
+  $('dayTitle').innerHTML = `<span class="big${d.getDay() === 0 ? ' sun' : d.getDay() === 6 ? ' sat' : ''}">${d.getDate()}</span><span class="sub"><b>${DOW[d.getDay()]}요일${isToday ? ' · 오늘' : ''}</b><small>${d.getFullYear()}년 ${d.getMonth() + 1}월</small></span>`;
   const evs = S.events.filter(e => onDay(e, d)).sort(sortEv);
   const ul = $('dayEvents');
   const tds = todo.dueOn(S.sel).sort((a, b) => a.done - b.done);
@@ -408,7 +410,8 @@ const DAYS_KO = DOW;
 const weekTitle = ws => {
   const we = addDays(ws, 6), cur = ymd(weekStart(new Date()));
   const tag = ymd(ws) === cur ? '이번 주' : ymd(ws) === ymd(addDays(weekStart(new Date()), -7)) ? '지난주' : '';
-  return `${ws.getMonth() + 1}/${ws.getDate()} ~ ${we.getMonth() + 1}/${we.getDate()}${tag ? ' · ' + tag : ''}`;
+  const narrow = matchMedia('(max-width: 860px)').matches;
+  return `${ws.getMonth() + 1}/${ws.getDate()} ~ ${we.getMonth() + 1}/${we.getDate()}${tag && !narrow ? ' · ' + tag : ''}`;
 };
 const daysLabel = r => {
   const d = [...r.days].sort();
