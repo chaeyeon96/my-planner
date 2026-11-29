@@ -110,12 +110,16 @@ async function connect() {
 
 // ---------- 그리기 ----------
 function render() {
-  $('title').textContent = S.view === 'list' ? '다가오는 일정' : `${S.cur.getFullYear()}년 ${S.cur.getMonth() + 1}월`;
+  $('title').textContent = S.view === 'list' ? '다가오는 일정' : S.view === 'board' ? '보드' : `${S.cur.getFullYear()}년 ${S.cur.getMonth() + 1}월`;
   $('monthView').hidden = S.view !== 'month';
   $('listView').hidden = S.view !== 'list';
+  $('boardView').hidden = S.view !== 'board';
+  document.querySelector('.side').hidden = S.view === 'board';
+  document.querySelector('.layout').classList.toggle('wide', S.view === 'board');
+  $('fab').hidden = S.view === 'board';
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
   $('prevBtn').style.visibility = $('nextBtn').style.visibility = S.view === 'month' ? '' : 'hidden';
-  if (S.view === 'month') renderMonth(); else renderList();
+  if (S.view === 'month') renderMonth(); else if (S.view === 'list') renderList(); else renderBoard();
   renderDay();
   renderTodos();
 }
@@ -145,7 +149,7 @@ function renderMonth() {
     const max = 3;
     tds.slice(0, max).forEach(t => {
       const chip = document.createElement('span');
-      chip.className = 'chip todo' + (t.done ? ' done' : '');
+      chip.className = 'chip todo' + (t.done ? ' done' : '') + (t.start && t.start !== t.due ? ' multi' : '');
       chip.textContent = t.title;
       cell.appendChild(chip);
     });
@@ -214,6 +218,17 @@ function renderList() {
 }
 
 // ---------- 할 일 ----------
+const weekStart = d => addDays(startOfDay(d), -d.getDay()); // 달력과 같은 일~토 주
+const md = key => { const d = parseYmd(key); return `${d.getMonth() + 1}/${d.getDate()}`; };
+// 할 일 기간 표시: '오늘', '이번 주', '11/30~12/5' ...
+const rangeLabel = t => {
+  if (!t.due) return '';
+  if (!t.start || t.start === t.due) return dueLabel(t.due);
+  const ws = weekStart(new Date());
+  if (t.start === ymd(ws) && t.due === ymd(addDays(ws, 6))) return '이번 주';
+  if (t.start === ymd(addDays(ws, 7)) && t.due === ymd(addDays(ws, 13))) return '다음 주';
+  return `${md(t.start)}~${md(t.due)}`;
+};
 const dueLabel = due => {
   if (!due) return '';
   const t = ymd(new Date()), tm = ymd(addDays(new Date(), 1)), d = parseYmd(due);
@@ -234,7 +249,8 @@ function todoItem(t, showDue = true) {
   cb.onchange = () => { todo.update(t.id, { done: cb.checked }); render(); };
   li.querySelector('b').textContent = t.title;
   const late = !t.done && t.due && t.due < ymd(new Date());
-  const sub = [showDue ? dueLabel(t.due) : '할 일', (t.memo || '').split('\n')[0]].filter(Boolean).join(' · ');
+  const ck = t.checklist?.length ? `☑ ${t.checklist.filter(c => c.done).length}/${t.checklist.length}` : '';
+  const sub = [t.status === 'doing' ? '진행 중' : '', showDue ? rangeLabel(t) : (t.start && t.start !== t.due ? `할 일 · ${rangeLabel(t)}` : '할 일'), ck, (t.memo || '').split('\n')[0]].filter(Boolean).join(' · ');
   const small = li.querySelector('small');
   small.textContent = sub; small.hidden = !sub; small.classList.toggle('late', !!late);
   li.querySelector('.ev-body').onclick = () => openTodo(t);
@@ -244,12 +260,13 @@ function todoItem(t, showDue = true) {
 }
 
 function renderTodos() {
-  const all = todo.all(), today = ymd(new Date());
+  const all = todo.all(), today = ymd(new Date()), weekEnd = ymd(addDays(weekStart(new Date()), 6));
   const open = all.filter(t => !t.done);
   const groups = [
     ['overdue', '기한 지남', open.filter(t => t.due && t.due < today).sort((a, b) => a.due.localeCompare(b.due))],
-    ['today', '오늘', open.filter(t => t.due === today)],
-    ['later', '예정', open.filter(t => t.due > today).sort((a, b) => a.due.localeCompare(b.due))],
+    ['today', '오늘', open.filter(t => t.due && (t.start || t.due) <= today && today <= t.due).sort((a, b) => a.due.localeCompare(b.due))],
+    ['week', '이번 주', open.filter(t => t.due && (t.start || t.due) > today && (t.start || t.due) <= weekEnd).sort((a, b) => (a.start || a.due).localeCompare(b.start || b.due))],
+    ['later', '예정', open.filter(t => t.due && (t.start || t.due) > weekEnd).sort((a, b) => (a.start || a.due).localeCompare(b.start || b.due))],
     ['nodate', '날짜 없음', open.filter(t => !t.due)],
   ];
   const box = $('todoList');
@@ -279,16 +296,46 @@ function renderTodos() {
   $('todoCount').textContent = open.length || '';
 }
 
+let checkDraft = [];
+function renderChecklist() {
+  const ul = $('tChecklist');
+  ul.replaceChildren(...checkDraft.map((c, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = '<input type="checkbox"><input class="ck-text"><button type="button" class="x" aria-label="항목 삭제">✕</button>';
+    const [cb, tx] = li.querySelectorAll('input');
+    cb.checked = c.done; tx.value = c.text;
+    cb.onchange = () => { c.done = cb.checked; renderChecklist(); };
+    tx.oninput = () => { c.text = tx.value; };
+    li.querySelector('.x').onclick = () => { checkDraft.splice(i, 1); renderChecklist(); };
+    return li;
+  }));
+  $('tCheckCount').textContent = checkDraft.length ? `${checkDraft.filter(c => c.done).length}/${checkDraft.length}` : '';
+}
+$('tCheckInput').onkeydown = e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  const v = $('tCheckInput').value.trim(); if (!v) return;
+  checkDraft.push({ text: v, done: false }); $('tCheckInput').value = ''; renderChecklist();
+};
+
 function openTodo(t) {
   S.todoEditing = t;
-  $('tTitle').value = t.title; $('tDone').checked = t.done;
-  $('tDue').value = t.due || ''; $('tMemo').value = t.memo || '';
+  $('tTitle').value = t.title; $('tStatus').value = t.status;
+  checkDraft = (t.checklist || []).map(c => ({ ...c })); renderChecklist(); $('tCheckInput').value = '';
+  $('tStart').value = t.start || ''; $('tDue').value = t.due || ''; $('tMemo').value = t.memo || '';
+  markQuick();
   $('todoDlg').showModal();
 }
 $('todoEdit').onsubmit = e => {
   e.preventDefault();
   const t = S.todoEditing; if (!t) return;
-  todo.update(t.id, { title: $('tTitle').value.trim() || t.title, done: $('tDone').checked, due: $('tDue').value, memo: $('tMemo').value });
+  const pending = $('tCheckInput').value.trim();
+  if (pending) checkDraft.push({ text: pending, done: false });
+  let start = $('tStart').value, due = $('tDue').value;
+  if (start && !due) due = start;
+  if (start && due && start > due) [start, due] = [due, start];
+  if (start === due) start = '';
+  todo.update(t.id, { title: $('tTitle').value.trim() || t.title, status: $('tStatus').value, start, due, memo: $('tMemo').value, checklist: checkDraft.filter(c => c.text.trim()) });
   $('todoDlg').close(); render();
 };
 $('tCancel').onclick = () => $('todoDlg').close();
@@ -296,10 +343,39 @@ $('tDel').onclick = () => { todo.remove(S.todoEditing.id); $('todoDlg').close();
 $('tToEvent').onclick = () => {
   const t = S.todoEditing;
   $('todoDlg').close();
-  openEditor(null, $('tDue').value || S.sel);
+  openEditor(null, $('tStart').value || $('tDue').value || S.sel);
+  if ($('tStart').value && $('tDue').value && $('tStart').value !== $('tDue').value) {
+    $('fAllDay').checked = true; $('fStartDate').value = $('tStart').value; $('fEndDate').value = $('tDue').value; syncAllDay();
+  }
   $('fTitle').value = $('tTitle').value; $('fDesc').value = $('tMemo').value;
   S.fromTodo = t.id;
 };
+function quickRange(q) {
+  const now = new Date(), ws = weekStart(now);
+  switch (q) {
+    case 'today': return ['', ymd(now)];
+    case 'tomorrow': return ['', ymd(addDays(now, 1))];
+    case 'week': return [ymd(ws), ymd(addDays(ws, 6))];
+    case 'nextweek': return [ymd(addDays(ws, 7)), ymd(addDays(ws, 13))];
+    case 'month': return [ymd(new Date(now.getFullYear(), now.getMonth(), 1)), ymd(new Date(now.getFullYear(), now.getMonth() + 1, 0))];
+    default: return ['', ''];
+  }
+}
+function markQuick() {
+  const s0 = $('tStart').value, d0 = $('tDue').value;
+  document.querySelectorAll('#tQuick button').forEach(b => {
+    const [s, d] = quickRange(b.dataset.q);
+    b.classList.toggle('on', b.dataset.q !== 'clear' && d === d0 && (s || '') === (s0 === d0 ? '' : s0));
+  });
+}
+$('tQuick').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const [s, d] = quickRange(b.dataset.q);
+  $('tStart').value = s; $('tDue').value = d; markQuick();
+};
+$('tStart').onchange = () => { if ($('tStart').value && (!$('tDue').value || $('tDue').value < $('tStart').value)) $('tDue').value = $('tStart').value; markQuick(); };
+$('tDue').onchange = markQuick;
+
 $('todoForm').onsubmit = e => {
   e.preventDefault();
   const v = $('todoInput').value.trim(); if (!v) return;
@@ -310,6 +386,138 @@ $('dayTodoForm').onsubmit = e => {
   const v = $('dayTodoInput').value.trim(); if (!v) return;
   todo.add(v, S.sel); $('dayTodoInput').value = ''; render();
 };
+
+// ---------- 보드 ----------
+function boardCard(t) {
+  const c = document.createElement('div');
+  c.className = 'card' + (t.done ? ' done' : '');
+  c.dataset.id = t.id;
+  c.draggable = true;
+  const late = !t.done && t.due && t.due < ymd(new Date());
+  const ck = t.checklist?.length ? t.checklist : null;
+  c.innerHTML = `<b></b><p class="memo"></p><div class="meta"><span class="due"></span><span class="ck"></span></div>${ck ? '<div class="prog"><i></i></div>' : ''}`;
+  c.querySelector('b').textContent = t.title;
+  const memo = c.querySelector('.memo'); memo.textContent = (t.memo || '').split('\n')[0]; memo.hidden = !memo.textContent;
+  const due = c.querySelector('.due'); due.textContent = t.due ? '📅 ' + rangeLabel(t) : ''; due.classList.toggle('late', !!late);
+  if (ck) {
+    const n = ck.filter(x => x.done).length;
+    c.querySelector('.ck').textContent = `☑ ${n}/${ck.length}`;
+    c.querySelector('.prog i').style.width = `${(n / ck.length) * 100}%`;
+  }
+  c.querySelector('.meta').hidden = !t.due && !ck;
+  c.onclick = () => { if (!dragJustEnded) openTodo(t); };
+  c.ondragstart = e => { e.dataTransfer.setData('text/todo', t.id); e.dataTransfer.effectAllowed = 'move'; requestAnimationFrame(() => c.classList.add('dragging')); };
+  c.ondragend = () => { c.classList.remove('dragging'); clearDropLine(); };
+  return c;
+}
+
+function renderBoard() {
+  const box = $('boardView');
+  box.replaceChildren(...todo.STATUSES.map(st => {
+    const list = todo.byStatus(st.id);
+    const shown = st.id === 'done' ? list.slice(0, 50) : list;
+    const col = document.createElement('div');
+    col.className = 'col col-' + st.id;
+    col.dataset.status = st.id;
+    col.innerHTML = `<div class="col-head"><h3></h3><span class="count"></span></div><div class="cards"></div><form class="todo-add"><input placeholder="+ 카드 추가" autocomplete="off"></form>`;
+    col.querySelector('h3').textContent = st.name;
+    col.querySelector('.count').textContent = list.length;
+    col.querySelector('.cards').append(...shown.map(boardCard));
+    const f = col.querySelector('form');
+    f.onsubmit = e => {
+      e.preventDefault();
+      const inp = f.querySelector('input'), v = inp.value.trim(); if (!v) return;
+      const t = todo.add(v, '', st.id);
+      todo.moveTo(t.id, st.id, todo.byStatus(st.id).length); // 칸 맨 아래로
+      render();
+      $('boardView').querySelector(`.col-${st.id} .todo-add input`)?.focus();
+    };
+    return col;
+  }));
+}
+
+// 끌어다 놓을 위치 계산 (마우스·터치 공통)
+let dropLine = null, dragJustEnded = false;
+const clearDropLine = () => { dropLine?.remove(); dropLine = null; };
+function dropTarget(x, y, dragId) {
+  const el = document.elementFromPoint(x, y);
+  const col = el?.closest('.col');
+  if (!col) return null;
+  const cards = [...col.querySelectorAll('.card')].filter(c => c.dataset.id !== dragId);
+  let index = cards.length;
+  for (let i = 0; i < cards.length; i++) {
+    const r = cards[i].getBoundingClientRect();
+    if (y < r.top + r.height / 2) { index = i; break; }
+  }
+  dropLine ||= Object.assign(document.createElement('div'), { className: 'drop-line' });
+  const holder = col.querySelector('.cards');
+  holder.insertBefore(dropLine, cards[index] || null);
+  return { status: col.dataset.status, index };
+}
+function finishMove(id, target) {
+  clearDropLine();
+  if (!target) return;
+  const before = todo.all().find(t => t.id === id)?.status;
+  todo.moveTo(id, target.status, target.index);
+  if (before !== target.status && target.status === 'done') toast('완료했어요 🎉');
+  render();
+}
+const boardEl = $('boardView');
+boardEl.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('text/todo')) return;
+  e.preventDefault();
+  const id = boardEl.querySelector('.card.dragging')?.dataset.id;
+  dropTarget(e.clientX, e.clientY, id);
+});
+boardEl.addEventListener('drop', e => {
+  const id = e.dataTransfer.getData('text/todo'); if (!id) return;
+  e.preventDefault();
+  finishMove(id, dropTarget(e.clientX, e.clientY, id));
+});
+
+// 폰: 카드를 길게 눌러서 끌기
+(() => {
+  let timer = null, drag = null, sx = 0, sy = 0;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  boardEl.addEventListener('touchstart', e => {
+    const card = e.target.closest('.card'); if (!card) return;
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    timer = setTimeout(() => {
+      const r = card.getBoundingClientRect();
+      const ghost = card.cloneNode(true);
+      ghost.className = 'card ghost';
+      Object.assign(ghost.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+      document.body.appendChild(ghost);
+      card.classList.add('dragging');
+      drag = { id: card.dataset.id, card, ghost, dx: sx - r.left, dy: sy - r.top, target: null };
+      navigator.vibrate?.(15);
+    }, 350);
+  }, { passive: true });
+  boardEl.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    if (!drag) { if (Math.hypot(t.clientX - sx, t.clientY - sy) > 8) cancel(); return; }
+    e.preventDefault();
+    drag.ghost.style.left = t.clientX - drag.dx + 'px';
+    drag.ghost.style.top = t.clientY - drag.dy + 'px';
+    drag.ghost.style.visibility = 'hidden';
+    drag.target = dropTarget(t.clientX, t.clientY, drag.id) || drag.target;
+    drag.ghost.style.visibility = '';
+    // 화면 가장자리에서 옆 칸으로 자동 스크롤
+    const w = innerWidth;
+    if (t.clientX > w - 30) boardEl.scrollBy({ left: 12 }); else if (t.clientX < 30) boardEl.scrollBy({ left: -12 });
+  }, { passive: false });
+  const end = () => {
+    cancel();
+    if (!drag) return;
+    drag.ghost.remove(); drag.card.classList.remove('dragging');
+    const { id, target } = drag; drag = null;
+    dragJustEnded = true; setTimeout(() => (dragJustEnded = false), 300);
+    finishMove(id, target);
+  };
+  boardEl.addEventListener('touchend', end);
+  boardEl.addEventListener('touchcancel', end);
+  boardEl.addEventListener('contextmenu', e => { if (e.target.closest('.card')) e.preventDefault(); });
+})();
 
 // 할 일을 달력 날짜로 끌어다 놓기
 const grid0 = $('grid');
@@ -326,7 +534,7 @@ grid0.addEventListener('drop', e => {
   setDrop(null);
   if (!id || !cell) return;
   e.preventDefault();
-  todo.update(id, { due: cell.dataset.date });
+  todo.update(id, { start: '', due: cell.dataset.date });
   S.sel = cell.dataset.date; render();
   toast(`${dueLabel(cell.dataset.date)} 할 일로 옮겼어요`);
 });

@@ -203,3 +203,54 @@ button.danger { color: var(--danger); }
 }
 .row.two > label, .row.two input, .row.two select { min-width: 0; }
 input[type=date], input[type=time] { -webkit-appearance: none; appearance: none; min-height: 40px; }
+
+/* 보드 */
+.layout.wide { grid-template-columns: 1fr; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(260px, 1fr)); gap: 14px; align-items: start; overflow-x: auto; min-height: 0; }
+.col { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; max-height: 100%; }
+.col-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
+.col-head h3 { margin: 0; font-size: 15px; }
+.col-head::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.col-doing .col-head::before { background: #F6A609; }
+.col-done .col-head::before { background: #2EAD5B; }
+.cards { display: flex; flex-direction: column; gap: 8px; min-height: 40px; }
+.card {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: grab;
+  display: flex; flex-direction: column; gap: 6px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.card:hover { border-color: var(--accent); }
+.card b { font-weight: 600; overflow-wrap: anywhere; }
+.card.done b { text-decoration: line-through; color: var(--muted); font-weight: 400; }
+.card .memo { margin: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .meta { display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
+.card .due.late { color: var(--sun); }
+.card .prog { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.card .prog i { display: block; height: 100%; background: #2EAD5B; }
+.card.dragging { opacity: .35; }
+.card.ghost { position: fixed; z-index: 100; pointer-events: none; box-shadow: var(--shadow); transform: rotate(2deg); background: var(--panel); opacity: .95; }
+.drop-line { height: 3px; border-radius: 2px; background: var(--accent); margin: -2px 0; }
+.col .todo-add input { background: transparent; border-style: dashed; }
+
+/* 체크리스트 (할 일 편집) */
+.checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.checklist li { display: flex; align-items: center; gap: 8px; }
+.checklist input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.row .checklist .ck-text { border: 0 !important; background: transparent !important; padding: 6px 2px !important; color: var(--text); }
+.checklist li:has(input:checked) .ck-text { text-decoration: line-through; color: var(--muted); }
+.checklist .x { color: var(--muted); padding: 4px 8px; border-radius: 6px; }
+.checklist .x:hover { background: var(--sel); }
+#tCheckInput { border-style: dashed !important; }
+
+@media (max-width: 860px) {
+  .board { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; padding-bottom: 20px; }
+  .col { flex: 0 0 84%; scroll-snap-align: center; }
+}
+
+.range { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; color: var(--muted); }
+.range input { min-width: 0; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.quick button { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px; color: var(--text); }
+.quick button:hover { background: var(--sel); }
+.quick button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.muted-inline { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.chip.todo.multi { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 4px; }

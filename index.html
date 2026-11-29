@@ -21,6 +21,7 @@
       <div class="seg" role="tablist">
         <button data-view="month" class="on">달력</button>
         <button data-view="list">목록</button>
+        <button data-view="board">보드</button>
       </div>
       <button class="pill" id="syncBtn" hidden title="다시 불러오기">⟳</button>
       <button class="pill accent" id="accountBtn">구글 연결</button>
@@ -36,6 +37,7 @@
       <div class="grid" id="grid"></div>
     </section>
     <section class="agenda" id="listView" hidden></section>
+    <section class="board" id="boardView" hidden></section>
     <aside class="side">
       <section class="day" id="dayPanel">
         <div class="day-head">
@@ -161,8 +163,30 @@
   <dialog id="todoDlg">
     <form method="dialog" id="todoEdit">
       <input id="tTitle" class="title-input" placeholder="할 일" autocomplete="off" required />
-      <label class="row check"><input type="checkbox" id="tDone" /> 완료</label>
-      <label class="row">기한<input type="date" id="tDue" /></label>
+      <div class="row two">
+        <label>상태<select id="tStatus"><option value="todo">할 일</option><option value="doing">진행 중</option><option value="done">완료</option></select></label>
+      </div>
+      <div class="row">
+        <span class="lbl">기간 <small class="muted-inline">하루만이면 마감일만 넣어도 돼요</small></span>
+        <div class="range">
+          <input type="date" id="tStart" aria-label="시작일" />
+          <span>~</span>
+          <input type="date" id="tDue" aria-label="마감일" />
+        </div>
+        <div class="quick" id="tQuick">
+          <button type="button" data-q="today">오늘</button>
+          <button type="button" data-q="tomorrow">내일</button>
+          <button type="button" data-q="week">이번 주</button>
+          <button type="button" data-q="nextweek">다음 주</button>
+          <button type="button" data-q="month">이번 달</button>
+          <button type="button" data-q="clear" class="ghost">날짜 없음</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="lbl">체크리스트 <span id="tCheckCount"></span></span>
+        <ul class="checklist" id="tChecklist"></ul>
+        <input id="tCheckInput" placeholder="+ 항목 추가 후 Enter" autocomplete="off" />
+      </div>
       <label class="row">메모<textarea id="tMemo" rows="3"></textarea></label>
       <div class="actions wrap">
         <button type="button" class="danger" id="tDel">삭제</button>
