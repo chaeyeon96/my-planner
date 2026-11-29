@@ -6,16 +6,18 @@ import { prefs, savePrefs } from './store.js';
 import * as local from './local.js';
 import * as todo from './todo.js';
 import * as sync from './sync.js';
+import * as routine from './routine.js';
 import * as g from './google.js';
 import { buildRRule, ruleToForm } from './recur.js';
 
 registerSW({ immediate: true });
 
-const backupData = () => ({ app: 'my-planner', v: 1, savedAt: new Date().toISOString(), local: local.all(), todos: todo.all() });
+const backupData = () => ({ app: 'my-planner', v: 1, savedAt: new Date().toISOString(), local: local.all(), todos: todo.all(), routines: routine.all() });
 
 const $ = id => document.getElementById(id);
 const S = {
   cur: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  week: null,      // 루틴 보기에서 보는 주의 첫날(일요일)
   sel: ymd(new Date()),
   view: 'month',
   events: [],
@@ -114,16 +116,20 @@ async function connect() {
 
 // ---------- 그리기 ----------
 function render() {
-  $('title').textContent = S.view === 'list' ? '다가오는 일정' : S.view === 'board' ? '보드' : `${S.cur.getFullYear()}년 ${S.cur.getMonth() + 1}월`;
+  S.week ||= weekStart(new Date());
+  const wide = S.view === 'board' || S.view === 'routine';
+  $('title').textContent = S.view === 'list' ? '다가오는 일정' : S.view === 'board' ? '보드'
+    : S.view === 'routine' ? weekTitle(S.week) : `${S.cur.getFullYear()}년 ${S.cur.getMonth() + 1}월`;
+  $('routineView').hidden = S.view !== 'routine';
   $('monthView').hidden = S.view !== 'month';
   $('listView').hidden = S.view !== 'list';
   $('boardView').hidden = S.view !== 'board';
-  document.querySelector('.side').hidden = S.view === 'board';
-  document.querySelector('.layout').classList.toggle('wide', S.view === 'board');
-  $('fab').hidden = S.view === 'board';
+  document.querySelector('.side').hidden = wide;
+  document.querySelector('.layout').classList.toggle('wide', wide);
+  $('fab').hidden = wide;
   document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
-  $('prevBtn').style.visibility = $('nextBtn').style.visibility = S.view === 'month' ? '' : 'hidden';
-  if (S.view === 'month') renderMonth(); else if (S.view === 'list') renderList(); else renderBoard();
+  $('prevBtn').style.visibility = $('nextBtn').style.visibility = S.view === 'month' || S.view === 'routine' ? '' : 'hidden';
+  if (S.view === 'month') renderMonth(); else if (S.view === 'list') renderList(); else if (S.view === 'board') renderBoard(); else renderRoutines();
   renderDay();
   renderTodos();
 }
@@ -194,8 +200,9 @@ function renderDay() {
   const evs = S.events.filter(e => onDay(e, d)).sort(sortEv);
   const ul = $('dayEvents');
   const tds = todo.dueOn(S.sel).sort((a, b) => a.done - b.done);
-  ul.replaceChildren(...evs.map(e => eventItem(e)), ...tds.map(t => todoItem(t, false)));
-  if (!evs.length && !tds.length) ul.innerHTML = '<li class="empty">일정이 없어요</li>';
+  const rts = routine.scheduledOn(S.sel);
+  ul.replaceChildren(...evs.map(e => eventItem(e)), ...tds.map(t => todoItem(t, false)), ...rts.map(r => routineItem(r, S.sel)));
+  if (!evs.length && !tds.length && !rts.length) ul.innerHTML = '<li class="empty">일정이 없어요</li>';
   $('dayPanel').hidden = S.view === 'list';
 }
 
@@ -389,6 +396,186 @@ $('dayTodoForm').onsubmit = e => {
   e.preventDefault();
   const v = $('dayTodoInput').value.trim(); if (!v) return;
   todo.add(v, S.sel); $('dayTodoInput').value = ''; render();
+};
+
+// ---------- 루틴 ----------
+const DAYS_KO = DOW;
+const weekTitle = ws => {
+  const we = addDays(ws, 6), cur = ymd(weekStart(new Date()));
+  const tag = ymd(ws) === cur ? '이번 주' : ymd(ws) === ymd(addDays(weekStart(new Date()), -7)) ? '지난주' : '';
+  return `${ws.getMonth() + 1}/${ws.getDate()} ~ ${we.getMonth() + 1}/${we.getDate()}${tag ? ' · ' + tag : ''}`;
+};
+const daysLabel = r => {
+  const d = [...r.days].sort();
+  if (!d.length || d.length === 7) return '매일';
+  if (d.join() === '1,2,3,4,5') return '평일';
+  if (d.join() === '0,6') return '주말';
+  return d.map(i => DAYS_KO[i]).join('·');
+};
+const ROUTINE_COLORS = ['#3B6EF5', '#2EAD5B', '#F4511E', '#F6BF26', '#8E24AA', '#E67C73', '#039BE5', '#616161'];
+
+function toggleRoutine(r, key) {
+  if (key > ymd(new Date())) { toast('아직 오지 않은 날이에요'); return; }
+  const on = routine.toggle(r.id, key);
+  if (on && key === ymd(new Date())) {
+    const st = routine.streak(r);
+    if (st >= 3) toast(`🔥 ${st}일 연속!`);
+  }
+  render();
+}
+
+function routineItem(r, key) {
+  const li = document.createElement('li');
+  li.className = 'todo-item routine' + (routine.isDone(r, key) ? ' done' : '');
+  li.style.setProperty('--c', r.color);
+  li.innerHTML = '<input type="checkbox" aria-label="했어요"><div class="ev-body"><b></b><small></small></div>';
+  const cb = li.querySelector('input');
+  cb.checked = routine.isDone(r, key); cb.style.accentColor = r.color;
+  cb.disabled = key > ymd(new Date());
+  cb.onclick = e => e.stopPropagation();
+  cb.onchange = () => toggleRoutine(r, key);
+  li.querySelector('b').textContent = r.name;
+  const st = routine.streak(r);
+  li.querySelector('small').textContent = `루틴 · ${daysLabel(r)}${st ? ` · 🔥 ${st}` : ''}`;
+  li.querySelector('.ev-body').onclick = () => openRoutine(r);
+  return li;
+}
+
+function renderRoutines() {
+  const box = $('routineView');
+  const ws = S.week, today = ymd(new Date());
+  const list = routine.all();
+  const todays = routine.scheduledOn(today), doneToday = todays.filter(r => routine.isDone(r, today)).length;
+  const sum = document.createElement('div');
+  sum.className = 'rt-card rt-summary';
+  sum.innerHTML = `<div><b></b><div class="muted small"></div></div><div class="bar"><i></i></div>`;
+  sum.querySelector('b').textContent = todays.length ? `오늘 ${doneToday} / ${todays.length}` : '오늘 할 루틴이 없어요';
+  sum.querySelector('.small').textContent = todays.length && doneToday === todays.length ? '오늘 루틴 모두 끝! 👏' : '동그라미를 눌러 체크하세요';
+  sum.querySelector('.bar i').style.width = todays.length ? `${(doneToday / todays.length) * 100}%` : '0';
+
+  const card = document.createElement('div');
+  card.className = 'rt-card';
+  if (!list.length) {
+    card.innerHTML = '<p class="rt-empty">매일 또는 정한 요일마다 하는 습관을 루틴으로 만들어 보세요.<br>예) 물 2L 마시기, 운동 30분, 영어 단어 20개</p>';
+  } else {
+    const grid = document.createElement('div');
+    grid.className = 'rt-grid';
+    const hd = (txt, cls) => { const d = document.createElement('div'); d.className = 'hd ' + (cls || ''); d.innerHTML = txt; return d; };
+    grid.appendChild(hd('', 'blank'));
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(ws, i), k = ymd(d);
+      grid.appendChild(hd(`${DAYS_KO[i]}<br>${d.getDate()}`, (k === today ? 'today ' : '') + (i === 0 ? 'sun' : i === 6 ? 'sat' : '')));
+    }
+    grid.appendChild(hd('연속', 'blank2'));
+    for (const r of list) {
+      const name = document.createElement('button');
+      name.className = 'rt-name'; name.style.setProperty('--c', r.color);
+      name.innerHTML = '<i class="dot"></i><span><b></b><small></small></span>';
+      name.querySelector('b').textContent = r.name;
+      name.querySelector('small').textContent = daysLabel(r);
+      name.onclick = () => openRoutine(r);
+      const st = routine.streak(r);
+      const streakEl = document.createElement('div');
+      streakEl.className = 'streak' + (st >= 3 ? ' hot' : '');
+      streakEl.textContent = st ? `🔥 ${st}` : '-';
+      grid.append(name);
+      if (matchMedia('(max-width: 860px)').matches) grid.append(streakEl);
+      for (let i = 0; i < 7; i++) {
+        const k = ymd(addDays(ws, i));
+        const b = document.createElement('button');
+        b.style.setProperty('--c', r.color);
+        const sch = routine.isScheduled(r, k), on = routine.isDone(r, k);
+        b.className = 'ck' + (on ? ' on' : '') + (!sch && !on ? ' off' : '') + (k === today ? ' today' : '') + (sch && !on && k < today ? ' miss' : '');
+        b.disabled = (!sch && !on) || k > today;
+        b.title = `${r.name} · ${k}`;
+        b.setAttribute('aria-label', `${r.name} ${k} ${on ? '완료' : '안 함'}`);
+        b.onclick = () => toggleRoutine(r, k);
+        grid.append(b);
+      }
+      if (!matchMedia('(max-width: 860px)').matches) grid.append(streakEl);
+    }
+    card.appendChild(grid);
+  }
+  const add = document.createElement('button');
+  add.className = 'pill accent rt-add'; add.textContent = '＋ 루틴 추가';
+  add.onclick = () => openRoutine(null);
+  box.replaceChildren(sum, card, add);
+}
+
+// 루틴 편집
+let rDraft = null;
+$('rDays').innerHTML = DAYS_KO.map((d, i) => `<button type="button" data-d="${i}">${d}</button>`).join('');
+$('rColors').innerHTML = ROUTINE_COLORS.map(c => `<label><input type="radio" name="rcolor" value="${c}"><span class="sw" style="--c:${c}"></span></label>`).join('');
+const paintDays = () => {
+  $('rDays').querySelectorAll('button').forEach(b => b.classList.toggle('on', rDraft.days.includes(+b.dataset.d)));
+};
+$('rDays').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = +b.dataset.d;
+  rDraft.days = rDraft.days.includes(d) ? rDraft.days.filter(x => x !== d) : [...rDraft.days, d];
+  paintDays();
+};
+$('rQuick').onclick = e => {
+  const q = e.target.closest('button')?.dataset.q; if (!q) return;
+  rDraft.days = q === 'weekday' ? [1, 2, 3, 4, 5] : q === 'weekend' ? [0, 6] : [0, 1, 2, 3, 4, 5, 6];
+  paintDays();
+};
+
+function renderRoutineStats(r) {
+  const box = $('rStats');
+  if (!r) { box.innerHTML = ''; return; }
+  const st = routine.stats(r);
+  box.style.setProperty('--c', r.color);
+  box.innerHTML = `<div class="nums">
+    <div><b>${st.streak}</b><small>연속</small></div>
+    <div><b>${st.best}</b><small>최장 연속</small></div>
+    <div><b>${st.rate}%</b><small>이번 달 (${st.monthDone}/${st.monthPlanned})</small></div>
+    <div><b>${st.total}</b><small>총 횟수</small></div></div><div class="heat"></div><small class="muted-inline">최근 20주</small>`;
+  const heat = box.querySelector('.heat');
+  const today = ymd(new Date());
+  const first = addDays(weekStart(new Date()), -19 * 7);
+  for (let i = 0; i < 140; i++) {
+    const k = ymd(addDays(first, i)), cell = document.createElement('i');
+    if (k > today) cell.className = 'na';
+    else if (routine.isDone(r, k)) cell.className = 'on';
+    else if (routine.isScheduled(r, k)) cell.className = 'miss';
+    else cell.className = '';
+    cell.title = k;
+    heat.appendChild(cell);
+  }
+  requestAnimationFrame(() => (heat.scrollLeft = heat.scrollWidth));
+}
+
+function openRoutine(r) {
+  S.routineEditing = r;
+  rDraft = { days: r ? [...r.days] : [0, 1, 2, 3, 4, 5, 6] };
+  if (rDraft.days.length === 0) rDraft.days = [0, 1, 2, 3, 4, 5, 6];
+  $('rName').value = r?.name || '';
+  $('rStart').value = r?.start || ymd(new Date());
+  const color = r?.color || ROUTINE_COLORS[routine.all().length % ROUTINE_COLORS.length];
+  (document.querySelector(`#rColors input[value="${color}"]`) || document.querySelector('#rColors input')).checked = true;
+  $('rDel').hidden = !r;
+  paintDays(); renderRoutineStats(r);
+  $('routineDlg').showModal();
+  if (!r) $('rName').focus();
+}
+$('routineEdit').onsubmit = e => {
+  e.preventDefault();
+  if (!rDraft.days.length) { toast('요일을 하나 이상 골라 주세요'); return; }
+  const data = {
+    name: $('rName').value.trim() || '루틴',
+    days: rDraft.days.length === 7 ? [] : [...rDraft.days].sort(),
+    start: $('rStart').value || ymd(new Date()),
+    color: document.querySelector('#rColors input:checked')?.value || ROUTINE_COLORS[0],
+  };
+  S.routineEditing ? routine.update(S.routineEditing.id, data) : routine.add(data);
+  $('routineDlg').close(); render();
+};
+$('rCancel').onclick = () => $('routineDlg').close();
+$('rDel').onclick = () => {
+  const r = S.routineEditing;
+  if (!r || !confirm(`'${r.name}' 루틴과 기록을 모두 지울까요?`)) return;
+  routine.remove(r.id); $('routineDlg').close(); render(); toast('삭제했어요');
 };
 
 // ---------- 보드 ----------
@@ -795,6 +982,7 @@ $('importFile').onchange = async e => {
     if (!Array.isArray(j.local)) throw new Error('형식이 달라요');
     const have = new Set(local.all().map(m => m.id));
     await local.replaceAll([...local.all(), ...j.local.filter(m => !have.has(m.id))]);
+    if (Array.isArray(j.routines)) { const hr = new Set(routine.all().map(r => r.id)); routine.replaceAll([...routine.all(), ...j.routines.filter(r => !hr.has(r.id))]); }
     if (Array.isArray(j.todos)) { const ht = new Set(todo.all().map(t => t.id)); todo.replaceAll([...todo.all(), ...j.todos.filter(t => !ht.has(t.id))]); }
     toast('불러왔어요'); renderSettings(); refresh();
   } catch (err) { toast('불러오지 못했어요: ' + err.message); }
@@ -802,10 +990,13 @@ $('importFile').onchange = async e => {
 };
 
 // ---------- 이동·입력 ----------
-const go = n => { S.cur = new Date(S.cur.getFullYear(), S.cur.getMonth() + n, 1); refresh(); };
+const go = n => {
+  if (S.view === 'routine') { S.week = addDays(S.week, 7 * n); return render(); }
+  S.cur = new Date(S.cur.getFullYear(), S.cur.getMonth() + n, 1); refresh();
+};
 $('prevBtn').onclick = () => go(-1);
 $('nextBtn').onclick = () => go(1);
-$('todayBtn').onclick = () => { const t = new Date(); S.cur = new Date(t.getFullYear(), t.getMonth(), 1); S.sel = ymd(t); if (S.view !== 'month') S.view = 'month'; refresh(); };
+$('todayBtn').onclick = () => { const t = new Date(); S.cur = new Date(t.getFullYear(), t.getMonth(), 1); S.sel = ymd(t); S.week = weekStart(t); if (S.view === 'list' || S.view === 'board') S.view = 'month'; refresh(); };
 $('syncBtn').onclick = () => { refresh(); sync.syncTodos(); };
 $('accountBtn').onclick = () => (g.hasToken() ? $('settingsBtn').click() : connect());
 $('banner').onclick = connect;
@@ -849,7 +1040,7 @@ sync.onSynced(kind => { if (kind === 'auth') return authLost(); render(); if ($(
 
 // ---------- 시작 ----------
 (async () => {
-  await Promise.all([local.load(), todo.load()]);
+  await Promise.all([local.load(), todo.load(), routine.load()]);
   if (prefs.cals && g.wasConnected()) S.cals = [local.LOCAL_CAL, ...prefs.cals];
   updateAccount();
   await refresh({ network: false });

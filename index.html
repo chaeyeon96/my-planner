@@ -22,6 +22,7 @@
         <button data-view="month" class="on">달력</button>
         <button data-view="list">목록</button>
         <button data-view="board">보드</button>
+        <button data-view="routine">루틴</button>
       </div>
       <button class="pill" id="syncBtn" hidden title="다시 불러오기">⟳</button>
       <button class="pill accent" id="accountBtn">구글 연결</button>
@@ -38,6 +39,7 @@
     </section>
     <section class="agenda" id="listView" hidden></section>
     <section class="board" id="boardView" hidden></section>
+    <section class="routines" id="routineView" hidden></section>
     <aside class="side">
       <section class="day" id="dayPanel">
         <div class="day-head">
@@ -203,6 +205,31 @@
         <button type="button" id="tToEvent">일정으로 만들기</button>
         <span class="spacer"></span>
         <button type="button" id="tCancel">취소</button>
+        <button type="submit" class="primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 루틴 편집 -->
+  <dialog id="routineDlg">
+    <form method="dialog" id="routineEdit">
+      <input id="rName" class="title-input" placeholder="루틴 이름 (예: 물 2L 마시기)" autocomplete="off" required />
+      <div class="row">
+        <span class="lbl">요일</span>
+        <div class="days" id="rDays"></div>
+        <div class="quick" id="rQuick">
+          <button type="button" data-q="all">매일</button>
+          <button type="button" data-q="weekday">평일</button>
+          <button type="button" data-q="weekend">주말</button>
+        </div>
+      </div>
+      <label class="row">시작일<input type="date" id="rStart" /><small class="muted-inline">이날부터 기록·연속을 세요</small></label>
+      <div class="row"><span class="lbl">색</span><div class="colors" id="rColors"></div></div>
+      <div class="rstats" id="rStats"></div>
+      <div class="actions">
+        <button type="button" class="danger" id="rDel">삭제</button>
+        <span class="spacer"></span>
+        <button type="button" id="rCancel">취소</button>
         <button type="submit" class="primary">저장</button>
       </div>
     </form>

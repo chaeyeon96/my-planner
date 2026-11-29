@@ -2,6 +2,7 @@
 import { authFetch, hasToken } from './google.js';
 import { prefs, savePrefs } from './store.js';
 import * as todo from './todo.js';
+import * as routine from './routine.js';
 import { ymd } from './util.js';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3';
@@ -57,12 +58,14 @@ async function syncOnce() {
     const f = await findFile(`name = '${SYNC_FILE}'`, 'appDataFolder');
     if (f) { fileId = f.id; remote = await j(await authFetch(`${DRIVE}/files/${fileId}?alt=media`)); }
   }
-  const changedLocal = todo.merge(remote);
-  const mine = todo.snapshot();
+  const changedTodo = todo.merge(remote);
+  const changedRoutine = routine.merge(remote?.routines);
+  const changedLocal = changedTodo || changedRoutine;
+  const mine = { ...todo.snapshot(), routines: routine.snapshot() };
   if (!fileId) {
     const f = await upload({ name: SYNC_FILE, parents: ['appDataFolder'], data: mine });
     fileId = f.id;
-  } else if (JSON.stringify(mine) !== JSON.stringify({ v: 1, items: remote?.items, deleted: remote?.deleted })) {
+  } else if (JSON.stringify(mine) !== JSON.stringify({ v: 1, items: remote?.items, deleted: remote?.deleted, routines: remote?.routines })) {
     await upload({ id: fileId, data: mine });
   }
   if (prefs.syncFileId !== fileId) { prefs.syncFileId = fileId; savePrefs(); }
@@ -87,7 +90,9 @@ export function syncTodos() {
 }
 
 // 할 일이 바뀌면 잠깐 기다렸다가 올림
-todo.onChange(() => { clearTimeout(timer); timer = setTimeout(syncTodos, 1500); });
+const later = () => { clearTimeout(timer); timer = setTimeout(syncTodos, 1500); };
+todo.onChange(later);
+routine.onChange(later);
 window.addEventListener('online', () => syncTodos());
 setInterval(() => { if (!document.hidden) syncTodos(); }, 60e3);
 
